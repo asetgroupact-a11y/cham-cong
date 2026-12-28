@@ -35,7 +35,7 @@
   .msg:empty { display: none; }
   #cam { position: fixed; inset: 0; background: #000; color: #fff; display: flex; flex-direction: column; z-index: 9; }
   #cam p { margin: 0; padding: 12px 16px; }
-  video { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+  video, #still { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
   .row { display: flex; gap: 10px; padding: 14px 16px 24px; }
   .row .main { flex: 1; }
 </style>
@@ -70,13 +70,18 @@
   </div>
 </main>
 <div id="cam" hidden>
-  <p id="camTitle"></p>
+  <p><span id="camTitle"></span><br><small>Chỉ chụp ảnh, không quay video</small></p>
   <video id="video" playsinline muted autoplay></video>
+  <img id="still" alt="Ảnh vừa chụp" hidden>
   <p class="msg" id="camMsg" style="color:#ffb4ab"></p>
-  <div class="row">
+  <div class="row" id="liveRow">
     <button type="button" id="close">Đóng</button>
     <button type="button" class="main" id="snap">Chụp ảnh</button>
     <button type="button" id="flip">Đổi camera</button>
+  </div>
+  <div class="row" id="stillRow" hidden>
+    <button type="button" id="retake">Chụp lại</button>
+    <button type="button" class="main" id="use">Dùng ảnh này</button>
   </div>
 </div>
 <script>
@@ -86,7 +91,7 @@
   let CFG = null, offset = 0;
   const $ = id => document.getElementById(id);
   let formKey = '', form = null, answers = {}, boxes = {}, id = '', sending = false;
-  let stream = null, facing = 'environment', current = null, camRun = 0;
+  let stream = null, facing = 'environment', current = null, pending = null, camRun = 0;
 
   function el(tag, props, ...kids) {
     const e = Object.assign(document.createElement(tag), props);
@@ -208,9 +213,17 @@
     stream = null;
     $('video').srcObject = null;
   }
+  // Có ảnh vừa chụp thì hiện ảnh đứng yên để xem lại, không thì hiện khung ngắm.
+  function setPending(shot) {
+    pending = shot;
+    $('still').src = shot ? shot.full : '';
+    $('video').hidden = $('liveRow').hidden = !!shot;
+    $('still').hidden = $('stillRow').hidden = !shot;
+  }
   function closeCamera() {
     camRun++;
     stopStream();
+    setPending(null);
     $('cam').hidden = true;
   }
   function openCamera(q) {
@@ -223,6 +236,7 @@
   async function startCamera() {
     const run = ++camRun;
     stopStream();
+    setPending(null);
     $('camMsg').textContent = '';
     $('snap').disabled = true;
     try {
@@ -262,8 +276,12 @@
     g.fillRect(0, c.height - size * 2, g.measureText(text).width + size * 1.4, size * 2);
     g.fillStyle = '#fff';
     g.fillText(text, size * .7, c.height - size * .7);
-    const shot = { full: c.toDataURL('image/jpeg', .8), thumb: draw(c, c.width, c.height, 320).toDataURL('image/jpeg', .7), token: '', error: false };
-    const q = current;
+    setPending({ full: c.toDataURL('image/jpeg', .8), thumb: draw(c, c.width, c.height, 320).toDataURL('image/jpeg', .7), token: '', error: false });
+    stopStream();
+  }
+  function useShot() {
+    if (!pending) return;
+    const q = current, shot = pending;
     answers[q.k].push(shot);
     boxes[q.k].classList.remove('bad');
     closeCamera();
@@ -314,9 +332,11 @@
 
   $('close').onclick = closeCamera;
   $('snap').onclick = snap;
+  $('retake').onclick = startCamera;
+  $('use').onclick = useShot;
   $('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; startCamera(); };
   $('again').onclick = () => openForm(formKey);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) closeCamera(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && !pending) closeCamera(); });
 
   $('reload').onclick = () => location.reload();
 
